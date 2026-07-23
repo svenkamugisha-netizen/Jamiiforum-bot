@@ -1,0 +1,141 @@
+import cloudscraper
+from bs4 import BeautifulSoup
+from groq import Groq
+import requests
+import time
+
+# ==========================================
+# 1. MIPANGILIO YA API NA TELEGRAM
+# ==========================================
+GROQ_API_KEY = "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"
+TELEGRAM_BOT_TOKEN = "8659249132:AAHBruQ4-bF_B6LhpydQGhs99n-BJgV4zQM"
+TELEGRAM_CHAT_ID = "1254305654"
+
+client = Groq(api_key=GROQ_API_KEY)
+
+PREFIX_URLS = {
+    "KERO": "https://www.jamiiforums.com/prefixess/kero.39/",
+    "DOKEZO": "https://www.jamiiforums.com/prefixess/dokezo.35/",
+    "HOJA": "https://www.jamiiforums.com/prefixess/hoja.60/"
+}
+
+scraper = cloudscraper.create_scraper(browser={'browser': 'chrome', 'platform': 'windows', 'desktop': True})
+
+# Kuhifadhi mada zilizokwishatumwa ili zisijirudie
+sent_threads = set()
+
+def send_telegram_message(message):
+    try:
+        url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+        payload = {
+            "chat_id": TELEGRAM_CHAT_ID,
+            "text": message,
+            "parse_mode": "Markdown"
+        }
+        response = requests.post(url, data=payload, timeout=10)
+        if response.status_code == 200:
+            print("📱 Ripoti yenye tarehe imetumwa kwenye Telegram!")
+    except Exception as e:
+        print(f"🚨 Kosa la Telegram: {e}")
+
+def get_latest_threads(url):
+    threads = []
+    try:
+        response = scraper.get(url, timeout=15)
+        if response.status_code == 200:
+            soup = BeautifulSoup(response.text, 'html.parser')
+            # Tunachukua uzi wa kwanza kabisa kwenye orodha
+            for item in soup.select('div.structItem-cell--main'):
+                a_tag = item.select_one('div.structItem-title a[data-tp-primary]')
+                time_tag = item.select_one('time.u-dt')
+                
+                if a_tag:
+                    title = a_tag.text.strip()
+                    link = "https://www.jamiiforums.com" + a_tag['href']
+                    # Kuchukua tarehe iliyochapishwa kama ipo, vinginevyo iwe 'Haijulikani'
+                    date_posted = time_tag.text.strip() if time_tag else "Siku ya leo / Hivi karibuni"
+                    
+                    threads.append({'title': title, 'link': link, 'date': date_posted})
+                    break 
+    except Exception as e:
+        print(f"🚨 Kosa la Scraper: {e}")
+    return threads
+
+def generate_5ws_security_report(title, content_link, date_posted):
+    prompt = f"""
+    Wewe ni Mchambuzi Mwandamizi wa Usalama na Habari za Kijamii.
+    Soma kichwa cha uzi huu na tarehe yake kutoka JamiiForums, kisha utengeneze ripoti rasmi yenye maelezo ya kina kwa Kiswahili:
+
+    KICHWA CHA UZI: {title}
+    TAREHE YA KUCHAPISHWA: {date_posted}
+    LINK YA UZI: {content_link}
+
+    Tafadhali chambua kwa undani na uandike ukifuata muundo huu kamili:
+
+    🚨 *RIPOTI RASMI YA KINA YA USALAMA*
+    *Kichwa:* {title}
+    *Tarehe ya Kuchapishwa:* {date_posted}
+    *Link:* {content_link}
+
+    *1. UCHAMBUZI WA KINA (5Ws + How):*
+    • *Who (Nani/Waliohusika):* [Eleza kwa undani makundi, mamlaka, au watu binafsi wanaohusika]
+    • *What (Nini Kilichotokea):* [Fafanua kwa mapana kiini cha kero, dokezo, au hoja hii]
+    • *Where (Eneo la Tukio):* [Eleza muktadha wa kimazingira au kijiografia]
+    • *When (Muda wa Tukio):* [Tumia tarehe ya kuchapishwa na muktadha wa tukio kueleza mwenendo wa muda]
+    • *Why (Chanzo/Sababu):* [Chambua kwa kina sababu za msingi zinazofanya tatizo hili litokee]
+    • *How (Mtindo/Namna Lilivyotokea):* [Eleza mbinu au mfumo uliosababisha jambo hili]
+
+    *2. MAONI YA KITAALAMU NA ATHARI (Professional Analysis & Impact):*
+    • [Toa maoni ya kina yenye uzito kuhusu athari za kijamii, kisheria, au kiusalama]
+
+    *3. USHAURI NA MAPENDEKEZO YA KUTEKELEZA:*
+    • [Toa ushauri ulioshiba na hatua madhubuti za kimkakati zinazopaswa kuchukuliwa]
+    """
+
+    try:
+        response = client.chat.completions.create(
+            messages=[{"role": "user", "content": prompt}],
+            model="llama-3.3-70b-versatile",
+            temperature=0.7,
+            max_tokens=1500
+        )
+        return response.choices[0].message.content
+    except Exception as e:
+        return f"🚨 Kosa la AI: {e}"
+
+# ==========================================
+# 2. MFUMO WA OTOMATIKI (BACKGROUND LOOP)
+# ==========================================
+if __name__ == "__main__":
+    print("🚀 Mfumo wa Otomatiki umeanza (Unasoma tarehe na uchambuzi wa kina)...\n")
+    
+    while True:
+        try:
+            for aina, url in PREFIX_URLS.items():
+                threads = get_latest_threads(url)
+                
+                for thread in threads:
+                    title = thread.get('title', '')
+                    link = thread.get('link', '')
+                    date_posted = thread.get('date', '')
+                    
+                    if link not in sent_threads:
+                        print(f"🔥 Inachambua uzi mpya ({aina}) uliopostiwa tarehe {date_posted}: {title}")
+                        
+                        # Tengeneza ripoti yenye tarehe
+                        report = generate_5ws_security_report(title, link, date_posted)
+                        
+                        # Tuma kwenye Telegram
+                        send_telegram_message(report)
+                        
+                        # Hifadhi link ili isijirudie
+                        sent_threads.add(link)
+                        
+                        time.sleep(3)
+            
+            print("⏳ Inasubiri mada mpya... (Inakagua tena baada ya dakika 10)")
+            time.sleep(600)
+            
+        except Exception as e:
+            print(f"🚨 Kosa kwenye Loop: {e}")
+            time.sleep(30)
